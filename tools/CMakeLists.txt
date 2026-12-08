@@ -11,6 +11,10 @@ target_compile_definitions(test_hfe_io PRIVATE DSK_TOOLS_DISKDEFS="${CMAKE_CURRE
 add_executable(test_agat140 test_agat140.cpp)
 target_link_libraries(test_agat140 PRIVATE dsk_tools)
 
+add_executable(test_mkdos test_mkdos.cpp)
+target_link_libraries(test_mkdos PRIVATE dsk_tools)
+target_compile_definitions(test_mkdos PRIVATE DSK_TOOLS_DISKDEFS="${CMAKE_CURRENT_SOURCE_DIR}/../src/diskdefs")
+
 if(APPLE)
     target_link_libraries(test_hfe_io PRIVATE "-framework Foundation")
     target_link_libraries(test_agat140 PRIVATE "-framework Foundation")
@@ -18,11 +22,14 @@ endif()
 
 add_test(NAME tracks COMMAND test_tracks)
 add_test(NAME agat140 COMMAND test_agat140 ${CMAKE_CURRENT_BINARY_DIR})
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/mkdos" "${CMAKE_CURRENT_BINARY_DIR}/mkdos-samples")
+add_test(NAME mkdos COMMAND test_mkdos "${CMAKE_CURRENT_BINARY_DIR}/mkdos")
 
 # Sample images for the HFE round trips: DSK_TEST_SAMPLES names the directory
 # (DISK Commander keeps them in docs/samples)
 set(DSK_TEST_SAMPLES "" CACHE PATH "Directory of sample disk images for the tests")
 if(DSK_TEST_SAMPLES)
+    add_test(NAME mkdos_samples COMMAND test_mkdos "${CMAKE_CURRENT_BINARY_DIR}/mkdos-samples" ${DSK_TEST_SAMPLES})
     foreach(sample
             "MS-DOS/DOS_49_BC.drMFM.PC.img|TYPE_FAT:PC-1440"
             "MS-DOS/Lexicon/LEXICON_1.IMA|TYPE_FAT:PC-720"

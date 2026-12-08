@@ -41,6 +41,7 @@
 #include "fs_fil.h"
 #include "fs_fat.h"
 #include "fs_rt11.h"
+#include "fs_mkdos.h"
 #include "fs_iskra226.h"
 
 #include "viewers/viewer.h"
@@ -59,6 +60,9 @@
 
 namespace dsk_tools {
 
+    // Older saved selections and callers may still name the identical MY/BK 800K types.
+    // Keep one canonical geometry, independent of the filesystem mounted on it.
+    std::string canonical_disk_type_id(const std::string & type_id);
     Result detect_fdd_type(const std::string &file_name, std::string &format_id, std::string &type_id, std::string &filesystem_id, bool format_only = false);
     std::unique_ptr<diskImage> prepare_image(const std::string &file_name, const std::string &format_id, const std::string &type_id, const DiskDefs & diskdefs);
     std::unique_ptr<fileSystem> prepare_filesystem(diskImage * image, const std::string &filesystem_id, const DiskDefs & diskdefs);

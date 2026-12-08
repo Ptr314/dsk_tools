@@ -72,9 +72,10 @@ int main(int argc, char** argv)
                                         "                   (IBM PC 360-1.44 floppies)\n"
                                         "     rt11dx (DVK DX, RX01 8\" 250k RT-11)\n"
                                         "     mx220, mx440 (DVK MX 220k / 440k RT-11)\n"
-                                        "     my800 (DVK MY 800k RT-11)\n"
-                                        "     mz400, mz800 (UKNC/BK MZ 400k / 800k\n"
-                                        "                   RT-11)\n"
+                                        "     mz400 (400k, 1 side / 80 tracks)\n"
+                                        "     bk400 (400k, 2 sides / 40 tracks)\n"
+                                        "     mz800 (DVK/BK/UKNC 800k, shared geometry)\n"
+                                        "     my800, bk800 (aliases for mz800)\n"
                                         "FFF: dos33 (Apple DOS)\n"
                                         "     sos (Sprite OS)\n"
                                         "     prodos (ProDOS / Nippel OS)\n"
@@ -83,7 +84,8 @@ int main(int argc, char** argv)
                                         "                          DOS sectors,\n"
                                         "                          ProDOS sectors)\n"
                                         "     fat (MS-DOS FAT)\n"
-                                        "     rt11 (DEC RT-11)",
+                                        "     rt11 (DEC RT-11)\n"
+                                        "     mkdos (BK MK-DOS)",
                                         cxxopts::value<std::string>())
             ("h,help", "Help");
 
@@ -212,13 +214,17 @@ int main(int argc, char** argv)
             if (type_str == "my800") type_id = "TYPE_RT11:MY-800";
             if (type_str == "mz400") type_id = "TYPE_RT11:MZ-400";
             if (type_str == "mz800") type_id = "TYPE_RT11:MZ-800";
+            if (type_str == "bk400") type_id = "TYPE_BK:BK-400";
+            if (type_str == "bk800") type_id = "TYPE_BK:BK-800";
 
             if (type_id.empty()) return bail("Incorrect disk format");
 
             if (type_id == "TYPE_OTHER:PRODOS-800") fs_str = "prodos";
             if (type_id.rfind("TYPE_CPM:", 0) == 0) fs_str = "cpm";
             if (type_id.rfind("TYPE_FAT:", 0) == 0) fs_str = "fat";
-            if (type_id.rfind("TYPE_RT11:", 0) == 0) fs_str = "rt11";
+            if (type_id.rfind("TYPE_RT11:", 0) == 0 && fs_str.empty()) fs_str = "rt11";
+            if (type_id.rfind("TYPE_BK:", 0) == 0 && fs_str.empty()) fs_str = "mkdos";
+            type_id = canonical_disk_type_id(type_id);
 
             if (fs_str == "dos33") filesystem_id = "FILESYSTEM_DOS33";
             if (fs_str == "sos") filesystem_id = "FILESYSTEM_SPRITE_OS";
@@ -229,6 +235,7 @@ int main(int argc, char** argv)
             if (fs_str == "cpm-po") filesystem_id = "FILESYSTEM_CPM_PRODOS";
             if (fs_str == "fat") filesystem_id = "FILESYSTEM_FAT";
             if (fs_str == "rt11") filesystem_id = "FILESYSTEM_RT11";
+            if (fs_str == "mkdos") filesystem_id = "FILESYSTEM_MKDOS";
 
             if (filesystem_id.empty()) return bail("Incorrect type of filesystem");
             if (verbose) {

@@ -202,19 +202,8 @@ diskdef mx-440
   layout dvk-mx
 end
 
-# MY (DVK KMD controller), 80 tracks of 10 sectors of 512 bytes on both sides
-diskdef my-800
-  seclen 512
-  heads 2
-  tracks 80
-  sectrk 10
-  layout ibm-mfm
-  indexmark 0
-  gap1 42
-  gap3 36
-end
-
-# MZ (UKNC and BK floppy controller), the MFM disk of the MY with one or two sides
+# Single-sided 400K and shared double-sided 800K disks of the DVK, BK and UKNC.
+# The mz-800 identifier is retained for compatibility; RT-11 and MK-DOS share it.
 diskdef mz-400
   seclen 512
   heads 1
@@ -230,6 +219,19 @@ diskdef mz-800
   seclen 512
   heads 2
   tracks 80
+  sectrk 10
+  layout ibm-mfm
+  indexmark 0
+  gap1 42
+  gap3 36
+end
+
+# Double-sided 400K (40 cylinders): distinct from the single-sided 80-cylinder disk.
+# Both filesystems use the same geometry, with sides interleaved in a raw image.
+diskdef bk-400
+  seclen 512
+  heads 2
+  tracks 40
   sectrk 10
   layout ibm-mfm
   indexmark 0

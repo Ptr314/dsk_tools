@@ -14,6 +14,12 @@
 
 namespace dsk_tools {
 
+    std::string canonical_disk_type_id(const std::string & type_id)
+    {
+        if (type_id == "TYPE_RT11:MY-800" || type_id == "TYPE_BK:BK-800") return "TYPE_RT11:MZ-800";
+        return type_id;
+    }
+
     std::unique_ptr<Loader> create_loader(const std::string& file_name, const std::string& format_id, const std::string& type_id)
     {
         if (format_id == "FILE_RAW_MSB") return dsk_tools::make_unique<LoaderRAW>(file_name, format_id, type_id);
@@ -27,8 +33,9 @@ namespace dsk_tools {
         return nullptr;
     }
 
-    std::unique_ptr<diskImage> prepare_image(const std::string &file_name, const std::string &format_id, const std::string &type_id, const DiskDefs & diskdefs)
+    std::unique_ptr<diskImage> prepare_image(const std::string &file_name, const std::string &format_id, const std::string &requested_type_id, const DiskDefs & diskdefs)
     {
+        const std::string type_id = canonical_disk_type_id(requested_type_id);
         std::unique_ptr<Loader> loader = create_loader(file_name, format_id, type_id);
         if (!loader) return nullptr;
 
@@ -36,7 +43,7 @@ namespace dsk_tools {
         if (type_id == "TYPE_AGAT_840")   return dsk_tools::make_unique<imageAgat840>(std::move(loader));
         if (type_id == "TYPE_AGAT_880")   return dsk_tools::make_unique<imageAgat880>(std::move(loader));
         if (type_id == "TYPE_FIL")        return dsk_tools::make_unique<imageFIL>(std::move(loader));
-        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0) {
+        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0 || type_id.rfind("TYPE_BK:", 0)==0) {
             const std::string diskdef_id = to_lower(type_id.substr(type_id.find(':') + 1));
             const auto it = diskdefs.find(diskdef_id);
             if (it == diskdefs.end()) return nullptr;
@@ -134,6 +141,9 @@ namespace dsk_tools {
         }
         if (filesystem_id == "FILESYSTEM_RT11") {
             return dsk_tools::make_unique<fsRT11>(image);
+        }
+        if (filesystem_id == "FILESYSTEM_MKDOS") {
+            return dsk_tools::make_unique<fsMKDOS>(image);
         }
         return nullptr;
     }
@@ -421,6 +431,18 @@ namespace dsk_tools {
             }
         } else
         if (mfm && size == 512 && sectors == 10) {
+            image_of(has_tracks(80) ? 80 : 40, image);
+            if (fsMKDOS::header_is_valid(image)) {
+                type_id = heads == 1 ? "TYPE_RT11:MZ-400"
+                    : has_tracks(80) ? "TYPE_RT11:MZ-800" : "TYPE_BK:BK-400";
+                filesystem_id = "FILESYSTEM_MKDOS";
+                return true;
+            }
+            if (heads == 2 && !has_tracks(80) && is_rt11_volume(image, 800, false)) {
+                type_id = "TYPE_BK:BK-400";
+                filesystem_id = "FILESYSTEM_RT11";
+                return true;
+            }
             const unsigned tracks = has_tracks(82) ? 82 : 80;
             image_of(tracks, image);
             if (heads == 1) {
@@ -432,7 +454,7 @@ namespace dsk_tools {
                 filesystem_id = "FILESYSTEM_FAT";
             } else {
                 // DVK MY, UKNC and BK MZ disks share the geometry, as with the raw images
-                type_id = "TYPE_RT11:MY-800";
+                type_id = "TYPE_RT11:MZ-800";
                 filesystem_id = "FILESYSTEM_RT11";
             }
         } else
@@ -562,6 +584,21 @@ namespace dsk_tools {
             }
 
             // type_id
+            // MK-DOS shares image sizes and extensions with several other systems.
+            // Its two signatures take precedence over geometry and extension heuristics.
+            BYTES mkdos_header(MKDOS_BLOCK_SIZE);
+            file->clear();
+            file->seekg(0, std::ios::beg);
+            file->read(reinterpret_cast<char *>(mkdos_header.data()), mkdos_header.size());
+            const bool mkdos = file->good() && fsMKDOS::header_is_valid(mkdos_header);
+            file->clear();
+            file->seekg(0, std::ios::beg);
+            if (mkdos && fsize % MKDOS_BLOCK_SIZE == 0 && fsize >= MKDOS_CATALOG_SIZE && fsize <= 819200) {
+                const unsigned blocks = mkdos_header[0466] | (unsigned(mkdos_header[0467]) << 8);
+                type_id = blocks <= 800 && fsize <= 409600 ? "TYPE_BK:BK-400" : "TYPE_RT11:MZ-800";
+                filesystem_id = "FILESYSTEM_MKDOS";
+                return Result::ok();
+            }
             if (ext == ".rtd") {
                 // RT-11 disks of the UKNC and BK emulators: a run of 512 byte blocks, as many
                 // as the volume holds, sometimes behind a 256 byte header
@@ -594,10 +631,9 @@ namespace dsk_tools {
             //     type_id = "TYPE_CPM:IRISHA-360-INT";
             // } else
             if (fsize == 1600*RT11_BLOCK_SIZE && is_rt11_volume(*file, 1600, false)) {
-                // DVK MY, UKNC and BK MZ disks share the geometry, so either name will do;
-                // the MY/MZ choice only matters to the user picking a type by hand.
-                // BK disks of ANDOS or MKDOS are the same size and are left to manual choice.
-                type_id = (ext == ".bkd") ? "TYPE_RT11:MZ-800" : "TYPE_RT11:MY-800";
+                // DVK MY, UKNC and BK MZ use one shared 800K geometry.
+                // BK disks of ANDOS have the same size and are left to manual choice.
+                type_id = "TYPE_RT11:MZ-800";
             } else
             if (fsize == 128*26*77) {
                 // The 8" GMD-7012 of the Irisha and the DVK DX are the same disk
@@ -1099,7 +1135,7 @@ namespace dsk_tools {
         if (type_id == "TYPE_AGAT_840") return 2*80*21*256;
         if (type_id == "TYPE_AGAT_880") return 2*80*11*512;
         if (type_id == "TYPE_AGAT_140") return 1*35*16*256;
-        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0)
+        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0 || type_id.rfind("TYPE_BK:", 0)==0)
             return format.heads * format.tracks * format.sectors * format.sector_size;
         return 0;
     }
