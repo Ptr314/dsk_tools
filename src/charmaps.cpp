@@ -280,12 +280,16 @@ namespace dsk_tools {
                            0x1B, 0x1C, 0x1D, 0x1E, 0x1F};
             info.tab = 8;
         } else
-        if (cm_name == "koi8_r") {
+        if (cm_name == "koi8_r" || cm_name == "koi8_r_lf") {
             info.charmap = &koi8_r_charmap;
             info.crlf = {0x0D};
             info.ignore = {0x0A};
             info.txt_end = {0x1A};
             info.tab = 8;
+            if (cm_name == "koi8_r_lf") {
+                info.crlf = {0x0A};
+                info.ignore = {0x0D};
+            }
         } else
         if (cm_name == "koi8_m") {
             info.charmap = &koi8_m_charmap;

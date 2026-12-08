@@ -44,7 +44,7 @@ namespace dsk_tools {
         Result open() override;
         FS get_fs() const override { return FS::MKDOS; }
         FSCaps get_caps() override;
-        std::string get_charmap() const override { return "koi8_r"; }
+        std::string get_charmap() const override { return "koi8_r_lf"; }
         std::vector<std::string> get_save_file_formats() override { return {"FILE_BINARY"}; }
         std::vector<std::string> get_add_file_formats() override { return {"FILE_BINARY"}; }
         Result dir(Files & files, bool show_deleted) override;

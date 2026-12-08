@@ -145,6 +145,16 @@ static void synthetic(const std::string & scratch, const DiskDefs & defs) {
     write_all(path, empty_disk());
     Disk d(path, defs);
     check(d.type == "TYPE_BK:BK-400", "400 KB type");
+    check(d.fs->get_charmap() == "koi8_r_lf", "MK-DOS default text profile");
+    ViewerText text;
+    const std::string profile = d.fs->get_charmap();
+    check(text.process_as_text({'A', 0x0A, 'B'}, profile) == "A\rB", "LF text lines");
+    check(text.process_as_text({'A', 0x0D, 0x0A, 'B', 0x0A}, profile) == "A\rB\r", "CRLF and trailing LF");
+    check(text.process_as_text({'A', 0x0A, 0x0A, 'B'}, profile) == "A\r\rB", "empty LF line");
+    check(text.process_as_text({0xF0, 0xF2, 0xE9, 0xF7, 0xE5, 0xF4, 0x0A, 'O', 'K'}, profile)
+          == std::string(u8"\u041F\u0420\u0418\u0412\u0415\u0422") + "\rOK", "KOI8 Cyrillic with LF");
+    check(text.process_as_text({'A', 0x0A, 'B'}, "koi8_r") == "AB"
+          && text.process_as_text({'A', 0x0D, 'B'}, "koi8_r") == "A\rB", "classic KOI8-R behavior preserved");
     Files files; check(d.fs->dir(files, false) && files.empty(), "empty root");
     const BYTES small(777, 0x35), large(73728, 0x69);
     check(d.fs->put_file(source("FIRST"), "", small, false), "add first");
@@ -302,6 +312,12 @@ static unsigned visit(fileSystem & fs, const BYTES & raw, std::set<std::string> 
             check(std::equal(data.begin(), data.end(), raw.begin() + start), "sample bytes " + f.name);
             if (f.name == "MKDOC.VXT") check(data.size() == 73728, "sample long file");
             if (f.name == "MONITOR") check(data.size() == 8192, "sample MONITOR clamp");
+            if (f.name == "M82.TXT") {
+                ViewerText text;
+                const std::string rendered = text.process_as_text(data, fs.get_charmap());
+                check(std::count(rendered.begin(), rendered.end(), '\r') == std::count(data.begin(), data.end(), 0x0A),
+                      "real MK-DOS text retains LF line breaks");
+            }
         }
     }
     return count;
