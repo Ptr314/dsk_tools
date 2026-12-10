@@ -51,7 +51,7 @@ namespace dsk_tools {
 
     ENABLE_ENUM_FLAG_OPERATORS(FSCaps);
 
-    enum class FS {None, Host, DOS33, Sprite, CPM, FAT, Iskra226, ProDOS, Onix, RT11, MKDOS};
+    enum class FS {None, Host, DOS33, Sprite, CPM, FAT, Iskra226, ProDOS, Onix, RT11, MKDOS, Files11};
     enum class PreferredType {Binary, Text, AgatBASIC, AppleBASIC, MBASIC, VectorBASIC, AgatBFT, AgatBMP, BBCBasic};
 
     // A file date as the filesystem keeps it; year 0 means no date, hour -1 means no time
@@ -301,6 +301,7 @@ namespace dsk_tools {
         int  gap1       = -1;
         int  gap2       = -1;
         int  gap3       = -1;
+        int  syncid     = -1;               // ID sync zeros; -1 retains the encoding default
         bool index_mark = true;
     };
 

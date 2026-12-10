@@ -196,7 +196,9 @@ bool ibm_format_track(const IbmTrackFormat & fmt, int track, int side, const uin
     const int gap1 = (g.gap1 >= 0) ? g.gap1 : (mfm ? 50 : 26);
     const int gap2 = (g.gap2 >= 0) ? g.gap2 : (mfm ? 22 : 11);
     const int head = gap4a + (g.index_mark ? zeros + mark_len : 0) + gap1;
-    const int sector_len = zeros + mark_len + 4 + 2 + gap2 + zeros + mark_len + fmt.sector_size + 2;
+    const int id_zeros = g.syncid >= 0 ? g.syncid : zeros;
+    if (id_zeros < 0 || id_zeros > 255) return false;
+    const int sector_len = id_zeros + mark_len + 4 + 2 + gap2 + zeros + mark_len + fmt.sector_size + 2;
     int gap3 = g.gap3;
     if (gap3 < 0) {
         gap3 = default_gap3(mfm, code);
@@ -238,7 +240,7 @@ bool ibm_format_track(const IbmTrackFormat & fmt, int track, int side, const uin
     }
     skip(gap1);
     for (int sect = 0; sect < fmt.sectors && fits; sect++) {
-        put_zeros();
+        for (int i = 0; i < id_zeros; ++i) put(0, false);
         int start = p;
         put_mark(MARK_ID);
         put((uint8_t)track, false);

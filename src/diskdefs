@@ -238,3 +238,19 @@ diskdef bk-400
   gap1 42
   gap3 36
 end
+
+# DEC RX50 / DZ: sectors in physical order, software interleave applied by the filesystem.
+diskdef rx50
+  seclen 512
+  heads 1
+  tracks 80
+  sectrk 10
+  layout ibm-mfm
+  bitrate 250
+  rpm 300
+  indexmark 0
+  gap1 30
+  gap2 22
+  gap3 45
+  syncid 8
+end

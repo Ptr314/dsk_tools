@@ -22,6 +22,7 @@ namespace dsk_tools {
             BadSectorTable          m_bad_sectors;
             // The file keeps a 140 Kb disk in ProDOS order, held in DOS 3.3 order
             bool m_file_prodos_order = false;
+            bool m_file_rx50_logical_order = false;
 
         public:
             Loader(const std::string & file_name, const std::string & format_id, const std::string & type_id);
@@ -30,6 +31,7 @@ namespace dsk_tools {
             std::string get_file_name() {return file_name;};
             std::string get_type_id() {return type_id;};
             const BadSectorTable & bad_sectors() const { return m_bad_sectors; };
+            bool file_rx50_logical_order() const { return m_file_rx50_logical_order; };
             bool file_prodos_order() const { return m_file_prodos_order; };
 
             virtual Result load(BYTES & buffer, const DiskFormatParams &format = DiskFormatParams()) = 0;

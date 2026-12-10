@@ -18,6 +18,12 @@
 
 namespace dsk_tools {
 
+    constexpr unsigned RX50_BLOCKS = 800;
+    constexpr unsigned RX50_SIZE = RX50_BLOCKS * 512;
+    // Zero-based physical CHS for a logical 512-byte block.
+    void rx50_sector(unsigned block, unsigned & track, unsigned & sector);
+    bool rx50_reorder(BYTES & bytes, bool to_physical);
+
     BYTES code44(const BYTES & buffer);
     BYTES decode44(const BYTES & buffer);
     void encode_gcr62(const uint8_t data_in[], uint8_t * data_out);

@@ -15,6 +15,7 @@ endif()
 add_library(dsk_tools_core STATIC
     include/dsk_tools/core.h            src/disk_codecs.cpp
                                         src/hfe.cpp
+                                        src/rx50.cpp
                                         src/track_formats.cpp
     src/definitions.h
     src/utils.h                         src/utils.cpp
@@ -62,6 +63,8 @@ add_library(${PROJECT_NAME} STATIC
     src/filesystems/fs_host.h           src/filesystems/fs_host.cpp
     src/filesystems/fs_fat.h            src/filesystems/fs_fat.cpp
     src/filesystems/fs_rt11.h           src/filesystems/fs_rt11.cpp
+    src/filesystems/fs_files11.h        src/filesystems/fs_files11.cpp
+    src/filesystems/rx50_volume.h       src/filesystems/rx50_volume.cpp
     src/filesystems/fs_mkdos.h          src/filesystems/fs_mkdos.cpp
 
     src/viewers/viewer.h

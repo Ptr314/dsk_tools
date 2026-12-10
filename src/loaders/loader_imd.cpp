@@ -4,6 +4,9 @@
 // Description: A loader class for .IMD files (http://dunfield.classiccmp.org/img/)
 
 #include <cstring>
+#include <algorithm>
+#include <set>
+#include <sstream>
 
 #include "host_helpers.h"
 
@@ -17,117 +20,89 @@ namespace dsk_tools {
         Loader(file_name, format_id, type_id)
     {}
 
-    Result LoaderIMD::load(BYTES &buffer, const DiskFormatParams &format)
+    namespace {
+        Result parse_imd(const std::string & path, StructDisk & result)
+        {
+            result = StructDisk{};
+            const std::string contents = utf8_read_file(path);
+            std::istringstream file(contents, std::ios::in | std::ios::binary);
+            char signature[3];
+            if (!file.read(signature, 3) || std::string(signature, 3) != "IMD")
+                return Result::error(ErrorCode::LoadIncorrectFile);
+            char c = 0;
+            while (file.get(c) && c != 0x1A) {}
+            if (c != 0x1A) return Result::error(ErrorCode::LoadDataCorrupt);
+            while (file.peek() != std::char_traits<char>::eof()) {
+                IMD_TRACK_HEADER header{};
+                if (!file.read(reinterpret_cast<char *>(&header), sizeof(header)) || header.mode > 5
+                    || (header.head & 0x3F) > 1 || header.sector_size > 6 || !header.sectors_count)
+                    return Result::error(ErrorCode::LoadDataCorrupt);
+                StructTrack track{};
+                track.head = header.head & 0x3F;
+                track.cylinder = header.cylinder;
+                track.sector_size = 128u << header.sector_size;
+                auto map = [&](BYTES & bytes) {
+                    bytes.resize(header.sectors_count);
+                    return bool(file.read(reinterpret_cast<char *>(bytes.data()), bytes.size()));
+                };
+                if (!map(track.sector_map) || ((header.head & 0x80) && !map(track.cylinder_map))
+                    || ((header.head & 0x40) && !map(track.head_map)))
+                    return Result::error(ErrorCode::LoadDataCorrupt);
+                for (unsigned n = 0; n < header.sectors_count; ++n) {
+                    uint8_t marker = 0;
+                    if (!file.read(reinterpret_cast<char *>(&marker), 1) || marker > 8)
+                        return Result::error(ErrorCode::LoadDataCorrupt);
+                    StructSector sector{};
+                    sector.is_bad = marker == 0 || marker >= 5;
+                    sector.data.assign(track.sector_size, 0xE5);
+                    if (marker && !(marker & 1)) {
+                        uint8_t value;
+                        if (!file.read(reinterpret_cast<char *>(&value), 1)) return Result::error(ErrorCode::LoadDataCorrupt);
+                        std::fill(sector.data.begin(), sector.data.end(), value);
+                    } else if (marker && !file.read(reinterpret_cast<char *>(sector.data.data()), sector.data.size()))
+                        return Result::error(ErrorCode::LoadDataCorrupt);
+                    track.sectors.push_back(std::move(sector));
+                }
+                result.heads = std::max<unsigned>(result.heads, track.head + 1);
+                result.tracks.push_back(std::move(track));
+            }
+            return result.tracks.empty() ? Result::error(ErrorCode::LoadDataCorrupt) : Result::ok();
+        }
+    }
+
+    Result LoaderIMD::load(BYTES & buffer, const DiskFormatParams & format)
     {
-        const unsigned heads = format.heads;
-        const unsigned tracks = format.tracks;
-        const unsigned sectors = format.sectors;
-        const unsigned sector_size = format.sector_size;
-        const unsigned expected_size = format.expected_size;
-
-        UTF8_ifstream file(file_name, std::ios::binary);
-
-        if (!file.good()) return Result::error(ErrorCode::LoadError, QT_TRANSLATE_NOOP("errors", "Cannot open file"));
-
-        constexpr unsigned signature_length = 29;
-        char header[signature_length];
-        file.read(header, signature_length);
-
-        if (std::string(header, 3) != "IMD") return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Incorrect file format"));
-
-        std::string comment;
-        char c;
-        while (file.read(&c, 1) && c != 0x1A) {
-            comment += c;
-        }
-        if (c != 0x1A) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-
-        buffer.resize(expected_size);
-
-        while (file.good()) {
-            // Track header
-            IMD_TRACK_HEADER track_header{};
-            file.read(reinterpret_cast<char*>(&track_header), sizeof(IMD_TRACK_HEADER));
-            if (!file.good()) break;
-            if (heads && track_header.head + 1 > heads) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Incorrect head index"));
-            if (tracks && track_header.cylinder >= tracks) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Incorrect track index"));
-            if (sectors && track_header.sectors_count != sectors) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Incorrect sector count"));
-            const int s_size = 1 << (track_header.sector_size+7);
-            if (sector_size && s_size != sector_size) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Incorrect sector size"));
-
-            // Sector map
-            BYTES sector_map;
-            sector_map.resize(track_header.sectors_count);
-            file.read(reinterpret_cast<char*>(sector_map.data()), sector_map.size());
-            if (!file.good()) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-
-            //Cylinder map
-            static bool cm_presents = (track_header.head & 0x80) != 0;
-            if (cm_presents) {
-                BYTES cylinder_map;
-                cylinder_map.resize(track_header.sectors_count);
-                file.read(reinterpret_cast<char*>(cylinder_map.data()), cylinder_map.size());
-                if (!file.good()) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-            }
-
-            //Head map
-            static bool hm_presents = (track_header.head & 0x40) != 0;
-            if (hm_presents) {
-                BYTES head_map;
-                head_map.resize(track_header.sectors_count);
-                file.read(reinterpret_cast<char*>(head_map.data()), head_map.size());
-                if (!file.good()) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-            }
-
-            for (unsigned sector=0; sector<track_header.sectors_count; sector++) {
-                unsigned track_pos, sector_pos;
-                if (heads == 2) track_pos = track_header.cylinder * heads + track_header.head;
-                else if (heads == 1) track_pos = track_header.cylinder;
-                else return Result::error(ErrorCode::LoadError, QT_TRANSLATE_NOOP("errors", "Incorrect data"));
-                sector_pos = (track_pos * sectors + sector_map[sector]-1) * sector_size;
-
-                uint8_t data_marker;
-                unsigned data_len;
-
-                file.read(reinterpret_cast<char*>(&data_marker), 1);
-
-                switch (data_marker) {
-                    case 0x00:
-                        data_len = 0; break;
-                    case 0x01: case 0x03: case 0x05: case 0x07:
-                        data_len = sector_size; break;
-                    case 0x02: case 0x04: case 0x06: case 0x08:
-                        data_len = 1;  break;
-                    default:
-                        return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-                        break;
-                }
-
-                if (data_marker == 0x00 || data_marker >= 0x05) {
-                    // TODO: recalc head & cylinder for sequential disks
-                    m_bad_sectors.insert(bad_sector_key(track_header.head & 0x3F, track_header.cylinder, sector_map[sector]));
-                }
-
-                if (sector_pos + sector_size > buffer.size())
-                    return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Data exceeds buffer size"));
-
-                if (data_len == 0) {
-                    constexpr uint8_t data_value = 0xE5;
-                    std::memset(buffer.data() + sector_pos, data_value, sector_size);
-                } else
-                if (data_len == 1) {
-                    uint8_t data_value = 0;
-                    file.read(reinterpret_cast<char*>(&data_value), 1);
-                    std::memset(buffer.data() + sector_pos, data_value, sector_size);
-                } else
-                if (data_len > 0) {
-                    file.read(reinterpret_cast<char*>(buffer.data() + sector_pos), sector_size);
-                }
+        loaded = false;
+        m_bad_sectors.clear();
+        StructDisk disk{};
+        auto res = parse_imd(file_name, disk);
+        if (!res) return res;
+        if (!format.heads || !format.tracks || !format.sectors || !format.sector_size)
+            return Result::error(ErrorCode::LoadParamsMismatch);
+        buffer.assign(format.expected_size, 0xE5);
+        for (unsigned h = 0; h < format.heads; ++h)
+            for (unsigned t = 0; t < format.tracks; ++t)
+                for (unsigned s = 0; s < format.sectors; ++s)
+                    m_bad_sectors.insert(bad_sector_key(h, t, s + format.sector_base));
+        std::set<std::pair<unsigned, unsigned>> seen;
+        for (const auto & track : disk.tracks) {
+            if (track.head >= format.heads || track.cylinder >= format.tracks
+                || track.sector_size != format.sector_size || track.sectors.size() > format.sectors
+                || !seen.insert(std::make_pair(track.head, track.cylinder)).second)
+                return Result::error(ErrorCode::LoadParamsMismatch);
+            std::set<unsigned> ids;
+            for (unsigned n = 0; n < track.sectors.size(); ++n) {
+                const unsigned id = track.sector_map[n];
+                if (id < format.sector_base || id - format.sector_base >= format.sectors || !ids.insert(id).second)
+                    return Result::error(ErrorCode::LoadDataCorrupt);
+                unsigned track_index = track.cylinder * format.heads + track.head;
+                const size_t offset = (static_cast<size_t>(track_index) * format.sectors + id - format.sector_base) * format.sector_size;
+                if (offset + track.sector_size > buffer.size()) return Result::error(ErrorCode::LoadDataCorrupt);
+                std::copy(track.sectors[n].data.begin(), track.sectors[n].data.end(), buffer.begin() + offset);
+                if (!track.sectors[n].is_bad) m_bad_sectors.erase(bad_sector_key(track.head, track.cylinder, id));
             }
         }
-
         loaded = true;
-
         return Result::ok();
     }
 
@@ -166,7 +141,7 @@ namespace dsk_tools {
         result += "{$SIGNATURE}: " + std::string(header, signature_length) + "\n";
 
         std::string comment;
-        char c;
+        char c = 0;
         while (file.read(&c, 1) && c != 0x1A) {
             comment += c;
         }
@@ -182,6 +157,9 @@ namespace dsk_tools {
             IMD_TRACK_HEADER track_header{};
             file.read(reinterpret_cast<char*>(&track_header), sizeof(IMD_TRACK_HEADER));
             if (!file.good()) break;
+            if (track_header.sector_size > 6 || track_header.mode > 5 || (track_header.head & 0x3F) > 1) {
+                return result + "{$ERROR}: {$FILE_HAS_ERRORS}\n";
+            }
             int sector_size = 1 << (track_header.sector_size+7);
             track_tbl += "{$SIDE}: " + std::to_string(track_header.head & 0x3F)
                         + ", {$TRACK}: " + std::to_string(track_header.cylinder)
@@ -200,7 +178,7 @@ namespace dsk_tools {
             track_tbl += "    {$SECTORS_MAP}: " + toHexList(sector_map.data(), sector_map.size()) + "\n";
 
             //Cylinder map
-            static bool cm_presents = (track_header.head & 0x80) != 0;
+            const bool cm_presents = (track_header.head & 0x80) != 0;
             if (cm_presents) {
                 BYTES cylinder_map;
                 cylinder_map.resize(track_header.sectors_count);
@@ -213,7 +191,7 @@ namespace dsk_tools {
             }
 
             //Head map
-            static bool hm_presents = (track_header.head & 0x40) != 0;
+            const bool hm_presents = (track_header.head & 0x40) != 0;
             if (hm_presents) {
                 BYTES head_map;
                 head_map.resize(track_header.sectors_count);
@@ -231,6 +209,7 @@ namespace dsk_tools {
                 uint8_t data_marker = 0;
 
                 file.read(reinterpret_cast<char*>(&data_marker), 1);
+                if (!file.good()) return result + "{$ERROR}: {$UNEXPECTED_EOF}\n";
 
                 int skip=-1;
 
@@ -313,122 +292,9 @@ namespace dsk_tools {
         return result;
     }
 
-    Result LoaderIMD::load_structured(StructDisk & result, const DiskFormatParams &format)
+    Result LoaderIMD::load_structured(StructDisk & result, const DiskFormatParams &)
     {
-        // IMD carries its own geometry per track header, so the supplied format hints are unused.
-        (void)format;
-
-        UTF8_ifstream file(file_name, std::ios::binary);
-
-        if (!file.good()) return Result::error(ErrorCode::LoadError, QT_TRANSLATE_NOOP("errors", "Cannot open file"));
-
-        constexpr unsigned signature_length = 29;
-        char header[signature_length];
-        file.read(header, signature_length);
-
-        if (std::string(header, 3) != "IMD") return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Incorrect file format"));
-
-        std::string comment;
-        char c;
-        while (file.read(&c, 1) && c != 0x1A) {
-            comment += c;
-        }
-        if (c != 0x1A) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-
-        result.tracks.clear();
-
-        int min_cylinder = 1000000;
-        int max_cylinder = -1;
-        int min_head = 1000000;
-        int max_head = -1;
-
-        while (file.good()) {
-            StructTrack track = {};
-
-            // Track header
-            IMD_TRACK_HEADER track_header{};
-            file.read(reinterpret_cast<char*>(&track_header), sizeof(IMD_TRACK_HEADER));
-            if (!file.good()) break;
-
-            track.sector_size = 1 << (track_header.sector_size+7);
-            track.cylinder = track_header.cylinder;
-            track.head = track_header.head;
-
-            if (track.cylinder < min_cylinder) min_cylinder = track.cylinder;
-            if (track.cylinder > max_cylinder) max_cylinder = track.cylinder;
-            if (track.head < min_head) min_head = track.head;
-            if (track.head > max_head) max_head = track.head;
-
-            // Sector map
-            track.sector_map.resize(track_header.sectors_count);
-            file.read(reinterpret_cast<char*>(track.sector_map.data()), track.sector_map.size());
-            if (!file.good()) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-
-            //Cylinder map
-            static bool cm_presents = (track_header.head & 0x80) != 0;
-            if (cm_presents) {
-                track.cylinder_map.resize(track_header.sectors_count);
-                file.read(reinterpret_cast<char*>(track.cylinder_map.data()), track.cylinder_map.size());
-                if (!file.good()) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-            }
-
-            //Head map
-            static bool hm_presents = (track_header.head & 0x40) != 0;
-            if (hm_presents) {
-                track.head_map.resize(track_header.sectors_count);
-                file.read(reinterpret_cast<char*>(track.head_map.data()), track.head_map.size());
-                if (!file.good()) return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-            }
-
-            for (unsigned i=0; i<track_header.sectors_count; i++) {
-                StructSector sector = {};
-                uint8_t data_marker;
-                unsigned data_len;
-
-                file.read(reinterpret_cast<char*>(&data_marker), 1);
-
-                switch (data_marker) {
-                    case 0x00:
-                        data_len = 0; break;
-                    case 0x01: case 0x03: case 0x05: case 0x07:
-                        data_len = track.sector_size; break;
-                    case 0x02: case 0x04: case 0x06: case 0x08:
-                        data_len = 1;  break;
-                    default:
-                        return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "File seems to be corrupt"));
-                        break;
-                }
-
-                sector.is_bad = (data_marker == 0x00 || data_marker >= 0x05);
-                sector.data.resize(track.sector_size);
-
-                if (data_len == 0) {
-                    constexpr uint8_t data_value = 0xE5;
-                    std::memset(sector.data.data(), data_value, track.sector_size);
-                } else
-                if (data_len == 1) {
-                    uint8_t data_value = 0;
-                    file.read(reinterpret_cast<char*>(&data_value), 1);
-                    std::memset(sector.data.data(), data_value, track.sector_size);
-                } else
-                if (data_len > 0) {
-                    file.read(reinterpret_cast<char*>(sector.data.data()), track.sector_size);
-                }
-
-                track.sectors.push_back(sector);
-            }
-
-            result.tracks.push_back(track);
-        }
-
-        if (min_head==0) {
-            if (max_head==0) result.heads = 1;
-            else
-                if (max_head==1) result.heads = 2;
-                else return Result::error(ErrorCode::LoadIncorrectFile, QT_TRANSLATE_NOOP("errors", "Incorrect data or unsupported disk type"));
-        }
-
-        return Result::ok();
+        return parse_imd(file_name, result);
     }
 
 }

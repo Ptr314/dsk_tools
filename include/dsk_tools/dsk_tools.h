@@ -41,6 +41,8 @@
 #include "fs_fil.h"
 #include "fs_fat.h"
 #include "fs_rt11.h"
+#include "fs_files11.h"
+#include "rx50_volume.h"
 #include "fs_mkdos.h"
 #include "fs_iskra226.h"
 

@@ -13,6 +13,7 @@
 #include "loader_raw.h"
 #include "dsk_tools/dsk_tools.h"
 #include "fs_dos33.h"
+#include "rx50_volume.h"
 #include "utils.h"
 
 namespace dsk_tools {
@@ -61,6 +62,12 @@ LoaderRAW::LoaderRAW(const std::string &file_name, const std::string &format_id,
         m_file_prodos_order = type_id == "TYPE_AGAT_140" && agat140_prodos_order(file_name, buffer);
         if (m_file_prodos_order) agat140_reorder(buffer);
 
+        m_file_rx50_logical_order = false;
+        if (type_id == "TYPE_DEC:RX50") {
+            m_file_rx50_logical_order = rx50_filesystem(buffer) == FS::None
+                && rx50_filesystem(buffer, true) != FS::None;
+            if (m_file_rx50_logical_order) rx50_reorder(buffer, true);
+        }
         loaded = true;
 
         return Result::ok();
@@ -159,6 +166,7 @@ LoaderRAW::LoaderRAW(const std::string &file_name, const std::string &format_id,
         std::string file_short = (pos == std::string::npos) ? file_name : file_name.substr(pos + 1);
         result += "{$FILE_NAME}: " + file_short + "\n";
         result += "{$SIZE}: " + std::to_string(fsize) + " {$BYTES}\n";
+        if (type_id == "TYPE_DEC:RX50") result += m_file_rx50_logical_order ? "RX50: {$RX50_LOGICAL_ORDER}\n" : "RX50: {$RX50_PHYSICAL_ORDER}\n";
 
         if (type_id == "TYPE_AGAT_140" || type_id == "TYPE_AGAT_840") {
             BYTES buffer(fsize);

@@ -58,6 +58,8 @@ int main(int argc, char** argv)
             ("b,binary", "Save extracted files as binary, not FIL (For Apple DOS)", cxxopts::value<bool>()->default_value("false"))
             ("d,delete", "File to delete", cxxopts::value<std::vector<std::string>>())
             ("m,volume", "Volume id - decimal (i.e. 254) or hex (i.e. $FE)", cxxopts::value<std::string>())
+            ("type", "Disk type (same as DDD in --input_format)", cxxopts::value<std::string>())
+            ("fs", "Filesystem (same as FFF in --input_format)", cxxopts::value<std::string>())
             ("f,input_format", "Input file format DDD:FFF or DDD \n"
                                         "DDD: a140 (Apple/Agat 140k)\n"
                                         "     a840 (Agat 840k)\n"
@@ -70,6 +72,7 @@ int main(int argc, char** argv)
                                         "     vector (Vector-06C 800+k CP/M)\n"
                                         "     pc360, pc720, pc1200, pc1440\n"
                                         "                   (IBM PC 360-1.44 floppies)\n"
+                                        "     rx50 (DEC RX50 / DZ 400k)\n"
                                         "     rt11dx (DVK DX, RX01 8\" 250k RT-11)\n"
                                         "     mx220, mx440 (DVK MX 220k / 440k RT-11)\n"
                                         "     mz400 (400k, 1 side / 80 tracks)\n"
@@ -85,6 +88,7 @@ int main(int argc, char** argv)
                                         "                          ProDOS sectors)\n"
                                         "     fat (MS-DOS FAT)\n"
                                         "     rt11 (DEC RT-11)\n"
+                                        "     files11 (Files-11 ODS-1, read only)\n"
                                         "     mkdos (BK MK-DOS)",
                                         cxxopts::value<std::string>())
             ("h,help", "Help");
@@ -159,6 +163,9 @@ int main(int argc, char** argv)
             }
         }
 
+        if (res.count("type")) type_str = to_lower(res["type"].as<std::string>());
+        if (res.count("fs")) fs_str = to_lower(res["fs"].as<std::string>());
+
         if (output_expected) {
             if (res.count("output")) {
                 output_file = res["output"].as<std::string>();
@@ -208,6 +215,12 @@ int main(int argc, char** argv)
             if (type_str == "pc720") type_id = "TYPE_FAT:PC-720";
             if (type_str == "pc1200") type_id = "TYPE_FAT:PC-1200";
             if (type_str == "pc1440") type_id = "TYPE_FAT:PC-1440";
+            if (type_str == "rx50") type_id = "TYPE_DEC:RX50";
+            if (type_str.empty()) {
+                std::string detected_format;
+                const auto detected = detect_fdd_type(input_file, detected_format, type_id, filesystem_id);
+                if (!detected) return bail("Cannot detect disk type");
+            }
             if (type_str == "rt11dx") type_id = "TYPE_RT11:DX";
             if (type_str == "mx220") type_id = "TYPE_RT11:MX-220";
             if (type_str == "mx440") type_id = "TYPE_RT11:MX-440";
@@ -234,10 +247,11 @@ int main(int argc, char** argv)
             if (fs_str == "cpm-do") filesystem_id = "FILESYSTEM_CPM_DOS";
             if (fs_str == "cpm-po") filesystem_id = "FILESYSTEM_CPM_PRODOS";
             if (fs_str == "fat") filesystem_id = "FILESYSTEM_FAT";
+            if (fs_str == "files11") filesystem_id = "FILESYSTEM_FILES11";
             if (fs_str == "rt11") filesystem_id = "FILESYSTEM_RT11";
             if (fs_str == "mkdos") filesystem_id = "FILESYSTEM_MKDOS";
 
-            if (filesystem_id.empty()) return bail("Incorrect type of filesystem");
+            if (filesystem_id.empty() && (type_id != "TYPE_DEC:RX50" || !fs_str.empty())) return bail("Incorrect type of filesystem");
             if (verbose) {
                 std::cout << "Input file parameters:" << std::endl;
                 std::cout << "    Format = " << format_id << std::endl;
@@ -256,6 +270,12 @@ int main(int argc, char** argv)
     auto load_res = image->load();
     if (!load_res) return bail("Can't load image : %s : %s", decode_error(load_res).c_str(), load_res.message.c_str());
 
+    if (type_id == "TYPE_DEC:RX50" && filesystem_id.empty()) {
+        const FS fs = rx50_filesystem(*image->get_buffer());
+        if (fs == FS::Files11) filesystem_id = "FILESYSTEM_FILES11";
+        else if (fs == FS::RT11) filesystem_id = "FILESYSTEM_RT11";
+        else return bail("Cannot detect RX50 filesystem; use --fs rt11 or --fs files11");
+    }
     auto filesystem = prepare_filesystem(image.get(), filesystem_id, diskdefs);
     if (!filesystem) return bail("Can't prepare filesystem");
 

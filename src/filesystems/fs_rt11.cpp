@@ -329,6 +329,12 @@ namespace dsk_tools {
         sectors.clear();
         if (block >= total_blocks) return false;
 
+        if (image->get_type_id() == "TYPE_DEC:RX50") {
+            unsigned track, sector;
+            rx50_sector(block, track, sector);
+            sectors.push_back(std::array<unsigned, 3>{{0, track, sector}});
+            return true;
+        }
         if (is_dx()) {
             const unsigned per_block = RT11_BLOCK_SIZE / RT11_DX_SECTOR_SIZE;
             for (unsigned i = 0; i < per_block; i++) {

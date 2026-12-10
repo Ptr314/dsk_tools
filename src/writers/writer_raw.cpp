@@ -25,6 +25,7 @@ namespace dsk_tools {
         buffer = *image->get_buffer();
         const bool prodos_order = file_name.empty() ? image->file_prodos_order() : get_file_ext(file_name) == ".po";
         if (image->get_type_id() == "TYPE_AGAT_140" && prodos_order) agat140_reorder(buffer);
+        if (image->get_type_id() == "TYPE_DEC:RX50" && image->file_rx50_logical_order()) rx50_reorder(buffer, false);
         return Result::ok();
     }
 

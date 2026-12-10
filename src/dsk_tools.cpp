@@ -43,7 +43,7 @@ namespace dsk_tools {
         if (type_id == "TYPE_AGAT_840")   return dsk_tools::make_unique<imageAgat840>(std::move(loader));
         if (type_id == "TYPE_AGAT_880")   return dsk_tools::make_unique<imageAgat880>(std::move(loader));
         if (type_id == "TYPE_FIL")        return dsk_tools::make_unique<imageFIL>(std::move(loader));
-        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0 || type_id.rfind("TYPE_BK:", 0)==0) {
+        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0 || type_id.rfind("TYPE_BK:", 0)==0 || type_id.rfind("TYPE_DEC:", 0)==0) {
             const std::string diskdef_id = to_lower(type_id.substr(type_id.find(':') + 1));
             const auto it = diskdefs.find(diskdef_id);
             if (it == diskdefs.end()) return nullptr;
@@ -103,6 +103,7 @@ namespace dsk_tools {
                 gap("gap1", params.gaps.gap1);
                 gap("gap2", params.gaps.gap2);
                 gap("gap3", params.gaps.gap3);
+                gap("syncid", params.gaps.syncid);
                 unsigned index_mark = 1;
                 get_map_value(diskdef.int_params, std::string("indexmark"), index_mark, 1, false);
                 params.gaps.index_mark = index_mark != 0;
@@ -139,6 +140,7 @@ namespace dsk_tools {
         if (filesystem_id == "FILESYSTEM_ISKRA-226") {
             return dsk_tools::make_unique<fsIskra226>(image);
         }
+        if (filesystem_id == "FILESYSTEM_FILES11") return dsk_tools::make_unique<fsFiles11>(image);
         if (filesystem_id == "FILESYSTEM_RT11") {
             return dsk_tools::make_unique<fsRT11>(image);
         }
@@ -432,6 +434,14 @@ namespace dsk_tools {
         } else
         if (mfm && size == 512 && sectors == 10) {
             image_of(has_tracks(80) ? 80 : 40, image);
+            if (heads == 1 && has_tracks(80)) {
+                const FS fs = rx50_filesystem(image);
+                if (fs != FS::None) {
+                    type_id = "TYPE_DEC:RX50";
+                    filesystem_id = fs == FS::Files11 ? "FILESYSTEM_FILES11" : "FILESYSTEM_RT11";
+                    return true;
+                }
+            }
             if (fsMKDOS::header_is_valid(image)) {
                 type_id = heads == 1 ? "TYPE_RT11:MZ-400"
                     : has_tracks(80) ? "TYPE_RT11:MZ-800" : "TYPE_BK:BK-400";
@@ -598,6 +608,20 @@ namespace dsk_tools {
                 type_id = blocks <= 800 && fsize <= 409600 ? "TYPE_BK:BK-400" : "TYPE_RT11:MZ-800";
                 filesystem_id = "FILESYSTEM_MKDOS";
                 return Result::ok();
+            }
+            // Physical RX50 has the same length as linear MZ-400. Probe before size heuristics.
+            if (fsize == RX50_SIZE || fsize == RX50_SIZE + 256) {
+                BYTES bytes(RX50_SIZE);
+                file->clear(); file->seekg(fsize == RX50_SIZE ? 0 : 256, std::ios::beg);
+                file->read(reinterpret_cast<char *>(bytes.data()), bytes.size());
+                const FS physical = rx50_filesystem(bytes), logical = rx50_filesystem(bytes, true);
+                file->clear(); file->seekg(0, std::ios::beg);
+                if (physical != FS::None || logical == FS::Files11) {
+                    const FS fs = physical != FS::None ? physical : logical;
+                    type_id = "TYPE_DEC:RX50";
+                    filesystem_id = fs == FS::Files11 ? "FILESYSTEM_FILES11" : "FILESYSTEM_RT11";
+                    return Result::ok();
+                }
             }
             if (ext == ".rtd") {
                 // RT-11 disks of the UKNC and BK emulators: a run of 512 byte blocks, as many
@@ -941,7 +965,17 @@ namespace dsk_tools {
                 return Result::ok();
             }
 
-            // TODO: make detection using contents
+            LoaderIMD imd(file_name, format_id, "TYPE_DEC:RX50");
+            DiskFormatParams rx(1, 80, 10, 512, 250, 300, ISOIBM_MFM_ENCODING, GENERIC_SHUGGART_DD_FLOPPYMODE);
+            BYTES bytes;
+            if (imd.load(bytes, rx)) {
+                const FS fs = rx50_filesystem(bytes);
+                if (fs != FS::None) {
+                    type_id = "TYPE_DEC:RX50";
+                    filesystem_id = fs == FS::Files11 ? "FILESYSTEM_FILES11" : "FILESYSTEM_RT11";
+                    return Result::ok();
+                }
+            }
             type_id = "TYPE_CPM:IRISHA-360-INT";
             filesystem_id = "FILESYSTEM_CPM_RAW";
         } else
@@ -1135,7 +1169,7 @@ namespace dsk_tools {
         if (type_id == "TYPE_AGAT_840") return 2*80*21*256;
         if (type_id == "TYPE_AGAT_880") return 2*80*11*512;
         if (type_id == "TYPE_AGAT_140") return 1*35*16*256;
-        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0 || type_id.rfind("TYPE_BK:", 0)==0)
+        if (type_id.rfind("TYPE_CPM:", 0)==0 || type_id.rfind("TYPE_FAT:", 0)==0 || type_id.rfind("TYPE_OTHER:", 0)==0 || type_id.rfind("TYPE_RT11:", 0)==0 || type_id.rfind("TYPE_BK:", 0)==0 || type_id.rfind("TYPE_DEC:", 0)==0)
             return format.heads * format.tracks * format.sectors * format.sector_size;
         return 0;
     }

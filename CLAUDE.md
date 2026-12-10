@@ -271,6 +271,24 @@ CP/M or FAT machine is therefore a diskdefs line plus `config.json`, not code.
   or says nothing and whose first track goes four cells without a transition, which MFM and FM
   never do.
 
+## RX50 and Files-11 ODS-1
+
+`TYPE_DEC:RX50` is one geometry (1 x 80 x 10 x 512) shared by RT-11 and read-only
+`FILESYSTEM_FILES11`. Buffers are always in physical sector order; `rx50_sector()` in the core
+maps a logical block with 2:1 interleave, skew 2 and physical track 0 last. RAW alone may be
+logical, remembered by `file_rx50_logical_order()` and restored by its writer, including Save As.
+HFE and IMD are physical. Linear RT-11 still detects as MZ-400; select RX50 explicitly for HFE.
+`syncid` changes ID sync zeros only, leaving the data sync and old formats unchanged.
+
+Files-11 checks both home checksums and the INDEXF header, accepts DECFILE11A and DFCFILE11A,
+locates headers beyond 16 through INDEXF, checks FID/sequence and extension chains, and exports
+through logical EOF without converting RMS/FCS records. Named directories are ODS-1 `.DIR`
+files with fixed 16-byte records. Directory names/versions are bindings to FID/sequence: P/OS
+uses aliases, so never require them to match the ident name/version in the file header.
+All versions remain visible as NAME.EXT;N. The external
+`DSK_TEST_RX50_SAMPLES` collection includes MC0515 RT-11 disks: these test the layout, not
+boot compatibility with the Pro or E85. Do not commit third-party images.
+
 ## RT-11
 
 DEC RT-11 disks of the DVK, BK-0010/0011 and UKNC (`fs_rt11.cpp`, types `TYPE_RT11:*`). The
